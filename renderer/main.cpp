@@ -252,7 +252,7 @@ bool detach_hooks()
     return error == NO_ERROR;
 }
 
-BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID /*lpReserved*/)
+BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserved)
 {
     if(DetourIsHelperProcess()) {
         return TRUE;
@@ -280,7 +280,15 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID /*lpRese
         LOG_DEBUG("Finished attaching renderer to process");
     }
     else if(ul_reason_for_call == DLL_PROCESS_DETACH) {
-        detach_hooks();
+        if(lpReserved != nullptr) {
+            // The process is terminating. Avoid destroying OpenGL
+            // resources under the loader lock after window teardown.
+            // Windows will reclaim process-owned resources.
+            the_renderer.release();
+        }
+        else {
+            detach_hooks();
+        }
     }
 
     return TRUE;
