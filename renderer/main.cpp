@@ -5,10 +5,59 @@
 #include "common/error_reporter.hpp"
 #include "renderer.hpp"
 #include <Windows.h>
+#include <cwchar>
+#include <string>
 #include <detours/detours.h>
 
 static std::unique_ptr<jkgm::renderer> the_renderer;
 static std::unique_ptr<jkgm::config> the_config;
+
+// Determine display mode from the game's command line.
+// Avoid Shell32 calls during DLL_PROCESS_ATTACH.
+static bool has_windowgui_argument()
+{
+    const wchar_t *p = GetCommandLineW();
+    bool first_argument = true;
+
+    while(*p) {
+        while(*p == L' ' || *p == L'\t') {
+            ++p;
+        }
+
+        if(!*p) {
+            break;
+        }
+
+        std::wstring argument;
+        bool quoted = false;
+
+        while(*p) {
+            if(!quoted && (*p == L' ' || *p == L'\t')) {
+                break;
+            }
+
+            if(*p == L'"') {
+                quoted = !quoted;
+                ++p;
+                continue;
+            }
+
+            argument.push_back(*p++);
+        }
+
+        if(first_argument) {
+            first_argument = false;
+            continue;
+        }
+
+        if(_wcsicmp(argument.c_str(), L"-windowgui") == 0 ||
+           _wcsicmp(argument.c_str(), L"/windowgui") == 0) {
+            return true;
+        }
+    }
+
+    return false;
+}
 
 // DirectX hooks
 
@@ -261,6 +310,10 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
     if(ul_reason_for_call == DLL_PROCESS_ATTACH) {
         jkgm::setup_default_logging();
         the_config = jkgm::load_config_file();
+
+        // Keep renderer display mode synchronized with the game.
+        // Override the in-memory configuration without modifying JSON.
+        the_config->fullscreen = !has_windowgui_argument();
 
         if(the_config->log_path.has_value()) {
             jkgm::add_file_logging(*the_config->log_path);
