@@ -575,6 +575,14 @@ namespace jkgm {
             frame_ao = create_renderer_ao(the_config, conf_scr_res);
             frame_screen = create_renderer_screen(the_config, conf_scr_res);
             begin_frame();
+
+            // Request activation after fullscreen initialization.
+            if(the_config->fullscreen) {
+                BringWindowToTop(hWnd);
+                SetForegroundWindow(hWnd);
+                SetActiveWindow(hWnd);
+                SetFocus(hWnd);
+            }
         }
 
         void begin_frame()
