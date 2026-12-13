@@ -23,7 +23,6 @@ jkgm::render_buffer_msaa::render_buffer_msaa(size<2, int> dims,
                                  gl::texture_internal_format::rgba16f,
                                  dims,
                                  /*fixed sample locations*/ true);
-    gl::set_texture_max_level(gl ::texture_bind_target::texture_2d_multisample, 0U);
     gl::framebuffer_texture(
         gl::framebuffer_bind_target::any, gl::framebuffer_attachment::color0, tex, 0);
 
@@ -58,7 +57,6 @@ jkgm::render_gbuffer_msaa::render_gbuffer_msaa(size<2, int> dims,
                                  gl::texture_internal_format::rgba16f,
                                  dims,
                                  /*fixed sample locations*/ true);
-    gl::set_texture_max_level(gl::texture_bind_target::texture_2d_multisample, 0U);
     gl::framebuffer_texture(
         gl::framebuffer_bind_target::any, gl::framebuffer_attachment::color0, color_tex, 0);
 
@@ -69,7 +67,6 @@ jkgm::render_gbuffer_msaa::render_gbuffer_msaa(size<2, int> dims,
                                  gl::texture_internal_format::rgba16f,
                                  dims,
                                  /*fixed sample locations*/ true);
-    gl::set_texture_max_level(gl ::texture_bind_target::texture_2d_multisample, 0U);
     gl::framebuffer_texture(
         gl::framebuffer_bind_target::any, gl::framebuffer_attachment::color1, emissive_tex, 0);
 
@@ -80,19 +77,6 @@ jkgm::render_gbuffer_msaa::render_gbuffer_msaa(size<2, int> dims,
                                  gl::texture_internal_format::rgb16f,
                                  dims,
                                  /*fixed sample locations*/ true);
-    gl::set_texture_max_level(gl::texture_bind_target::texture_2d_multisample, 0U);
-    gl::set_texture_mag_filter(gl::texture_bind_target::texture_2d_multisample,
-                               gl::mag_filter::linear);
-    gl::set_texture_min_filter(gl::texture_bind_target::texture_2d_multisample,
-                               gl::min_filter::linear);
-    gl::set_texture_wrap_mode(gl::texture_bind_target::texture_2d_multisample,
-                              gl::texture_direction::s,
-                              gl::texture_wrap_mode::clamp_to_border);
-    gl::set_texture_wrap_mode(gl::texture_bind_target::texture_2d_multisample,
-                              gl::texture_direction::t,
-                              gl::texture_wrap_mode::clamp_to_border);
-    gl::set_texture_border_color(gl::texture_bind_target::texture_2d_multisample,
-                                 color(0.0f, 0.0f, 1.0f, std::numeric_limits<float>::lowest()));
     gl::framebuffer_texture(gl::framebuffer_bind_target::any,
                             gl::framebuffer_attachment::color2,
                             normal_tex,
@@ -105,19 +89,6 @@ jkgm::render_gbuffer_msaa::render_gbuffer_msaa(size<2, int> dims,
                                  gl::texture_internal_format::r16f,
                                  dims,
                                  /*fixed sample locations*/ true);
-    gl::set_texture_max_level(gl::texture_bind_target::texture_2d_multisample, 0U);
-    gl::set_texture_mag_filter(gl::texture_bind_target::texture_2d_multisample,
-                               gl::mag_filter::linear);
-    gl::set_texture_min_filter(gl::texture_bind_target::texture_2d_multisample,
-                               gl::min_filter::linear);
-    gl::set_texture_wrap_mode(gl::texture_bind_target::texture_2d_multisample,
-                              gl::texture_direction::s,
-                              gl::texture_wrap_mode::clamp_to_border);
-    gl::set_texture_wrap_mode(gl::texture_bind_target::texture_2d_multisample,
-                              gl::texture_direction::t,
-                              gl::texture_wrap_mode::clamp_to_border);
-    gl::set_texture_border_color(gl::texture_bind_target::texture_2d_multisample,
-                                 color(0.0f, 0.0f, 1.0f, std::numeric_limits<float>::lowest()));
     gl::framebuffer_texture(gl::framebuffer_bind_target::any,
                             gl::framebuffer_attachment::color3,
                             depth_tex,
