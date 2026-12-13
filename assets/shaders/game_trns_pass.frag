@@ -22,7 +22,8 @@ layout(location = 0) out vec4 out_color;
 
 mat3 construct_tbn()
 {
-    vec3 n = normalize(vp_normal);
+    float normal_len2 = dot(vp_normal, vp_normal);
+    vec3 n = vp_normal * inversesqrt(max(normal_len2, 1e-12));
 
     vec3 dp1 = dFdx(vp_pos);
     vec3 dp2 = dFdy(vp_pos);
@@ -35,14 +36,32 @@ mat3 construct_tbn()
     vec3 t = dp2perp * duv1.x + dp1perp * duv2.x;
     vec3 b = dp2perp * duv1.y + dp1perp * duv2.y;
 
-    float invmax = inversesqrt(max(dot(t, t), dot(b, b)));
+    float basis_len2 = max(dot(t, t), dot(b, b));
+    float invmax = inversesqrt(max(basis_len2, 1e-12));
     return mat3(t * invmax, b * invmax, n);
 }
 
 vec2 parallax_mapping(vec2 tc)
 {
     // The injector world space view position is always considered (0, 0, 0):
-    vec3 view_dir = -normalize(transpose(construct_tbn()) * vp_pos);
+    vec2 tc_dx = dFdx(tc);
+    vec2 tc_dy = dFdy(tc);
+
+    mat3 tbn = construct_tbn();
+
+    if(dot(tbn[2], tbn[2]) < 0.5 ||
+       max(dot(tbn[0], tbn[0]), dot(tbn[1], tbn[1])) < 0.5) {
+        return tc;
+    }
+
+    vec3 view_vec = transpose(tbn) * vp_pos;
+    float view_len2 = dot(view_vec, view_vec);
+
+    if(view_len2 < 1e-12) {
+        return tc;
+    }
+
+    vec3 view_dir = -view_vec * inversesqrt(view_len2);
 
     const float min_layers = 32.0;
     const float max_layers = 128.0;
@@ -50,24 +69,49 @@ vec2 parallax_mapping(vec2 tc)
 
     float layer_depth = 1.0 / num_layers;
     float current_layer_depth = 0.0;
-    vec2 shift_per_layer = (view_dir.xy / view_dir.z) * displacement_factor;
+    const float min_view_z = 0.025;
+
+    float safe_view_z = view_dir.z < 0.0
+        ? min(view_dir.z, -min_view_z)
+        : max(view_dir.z, min_view_z);
+
+    vec2 shift_per_layer =
+        (view_dir.xy / safe_view_z) * displacement_factor;
     vec2 d_tc = shift_per_layer / num_layers;
 
     vec2 current_tc = tc;
-    float current_sample = texture(displacement_map, current_tc).r;
+    float current_sample =
+        textureGrad(displacement_map, current_tc, tc_dx, tc_dy).r;
 
-    while(current_layer_depth < current_sample) {
+    if(current_sample <= 0.0) {
+        return tc;
+    }
+
+    // Bound the search even at the maximum sampling density.
+    for(int i = 0; i < 129; ++i) {
+        if(current_layer_depth >= current_sample) {
+            break;
+        }
+
         current_tc -= d_tc;
-        current_sample = texture(displacement_map, current_tc).r;
+        current_sample =
+            textureGrad(displacement_map, current_tc, tc_dx, tc_dy).r;
+
         current_layer_depth += layer_depth;
     }
 
     vec2 prev_tc = current_tc + d_tc;
 
     float after_col_depth = current_sample - current_layer_depth;
-    float before_col_depth = texture(displacement_map, prev_tc).r - current_layer_depth + layer_depth;
+    float before_col_depth =
+        textureGrad(displacement_map, prev_tc, tc_dx, tc_dy).r
+        - current_layer_depth + layer_depth;
 
-    float a = after_col_depth / (after_col_depth - before_col_depth);
+    float denominator = after_col_depth - before_col_depth;
+
+    float a = abs(denominator) > 1e-6
+        ? clamp(after_col_depth / denominator, 0.0, 1.0)
+        : 0.0;
     vec2 adj_tc = mix(current_tc, prev_tc, a);
 
     return adj_tc;
