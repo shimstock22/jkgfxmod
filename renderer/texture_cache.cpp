@@ -55,6 +55,11 @@ namespace jkgm {
             explicit texture_cache_impl(config const *the_config)
                 : the_config(the_config)
             {
+                // Skip material discovery and preloading when replacements are disabled.
+                if(!the_config->enable_texture_replacements) {
+                    return;
+                }
+
                 materials.create_map(fs::path(the_config->data_path) / "materials");
 
                 uint64_t preload_capacity =
@@ -102,6 +107,10 @@ namespace jkgm {
 
             std::optional<material const *> get_replacement_material(md5 const &sig) override
             {
+                if(!the_config->enable_texture_replacements) {
+                    return std::nullopt;
+                }
+
                 return materials.get_material(sig);
             }
 

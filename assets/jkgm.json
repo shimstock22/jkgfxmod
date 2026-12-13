@@ -12,6 +12,7 @@
     "enable_bloom": true,
     "enable_ssao": true,
     "enable_parallax": true,
+    "enable_texture_replacements": true,
     "enable_texture_filtering": true,
     "enable_posterized_lighting": false,
     "enable_vsync": false,

@@ -24,6 +24,7 @@ namespace jkgm {
         bool enable_bloom = true;
         bool enable_ssao = true;
         bool enable_parallax = true;
+        bool enable_texture_replacements = true;
         bool enable_texture_filtering = true;
         bool enable_posterized_lighting = false;
         bool enable_vsync = false;
