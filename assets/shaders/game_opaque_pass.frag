@@ -154,20 +154,9 @@ void main()
         vp_color.b
     );
 
-    float scaled_intensity = intensity * posterization_levels;
-    float lower_level = floor(scaled_intensity);
-    float fraction = fract(scaled_intensity);
-
-    const float transition_width = 0.40;
-
-    float transition = smoothstep(
-        0.5 - transition_width,
-        0.5 + transition_width,
-        fraction
-    );
-
     float quantized_intensity =
-        (lower_level + transition) / posterization_levels;
+        floor(intensity * posterization_levels + 0.5)
+        / posterization_levels;
 
     vec3 posterized_rgb = vp_color.rgb;
 
