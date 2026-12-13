@@ -92,8 +92,38 @@ void main()
         albedo_map_sample.a = 1.0;
     }
 
-    vec4 posterized_vertex_color = vec4(ceil(vp_color * 64.0)) / 64.0;
-    vec4 vertex_color = mix(vp_color, posterized_vertex_color, features.w);
+    const float posterization_levels = 64.0;
+
+    float intensity = max(
+        max(vp_color.r, vp_color.g),
+        vp_color.b
+    );
+
+    float scaled_intensity = intensity * posterization_levels;
+    float lower_level = floor(scaled_intensity);
+    float fraction = fract(scaled_intensity);
+
+    const float transition_width = 0.40;
+
+    float transition = smoothstep(
+        0.5 - transition_width,
+        0.5 + transition_width,
+        fraction
+    );
+
+    float quantized_intensity =
+        (lower_level + transition) / posterization_levels;
+
+    vec3 posterized_rgb = vp_color.rgb;
+
+    if(intensity > 0.000001) {
+        posterized_rgb *= quantized_intensity / intensity;
+    }
+
+    vec4 vertex_color = vec4(
+        mix(vp_color.rgb, posterized_rgb, features.w),
+        vp_color.a
+    );
 
     vec4 albedo = albedo_map_sample * vertex_color * albedo_factor;
 
