@@ -1,9 +1,87 @@
 # Editing configuration file (`jkgm.json`)
 
+## Renderer selection in Mysteries of the Sith
+
+Beginning with JKGFXMod v1.0.0-mots.5, the renderer can be
+selected through the `jkgfxmod` option in `jkgm.json`.
+
+### JKGFXMod rendering
+
+    {
+        "jkgfxmod": true
+    }
+
+Enables the JKGFXMod OpenGL renderer, including configurable
+output resolution, antialiasing, texture replacements,
+bloom, ambient occlusion, parallax mapping, and other
+rendering enhancements.
+
+### Original software rendering
+
+    {
+        "jkgfxmod": false
+    }
+
+Disables the JKGFXMod OpenGL renderer and uses the original
+game renderer. JKGFXMod-specific graphics options are
+inactive in this mode.
+
+The renderer DLL must remain installed for automatic
+display configuration to function.
+
+For recognized Mysteries of the Sith executables:
+
+- The appropriate display driver and acceleration settings
+  are selected automatically at startup.
+- The 3D Acceleration checkbox is checked when JKGFXMod is
+  enabled and unchecked when original software rendering
+  is selected.
+- The checkbox and its label are dimmed and cannot be
+  changed through the standard Display menu.
+- Changing renderers requires restarting the game.
+- Existing configuration files without the `jkgfxmod`
+  option continue to enable JKGFXMod by default.
+
+### Fullscreen and windowed modes
+
+Display mode is selected using the game's command line.
+
+| Launch arguments | Display mode |
+|------------------|--------------|
+| Without `-windowgui` | Fullscreen |
+| With `-windowgui` | Windowed |
+
+When JKGFXMod is active, the command line overrides the
+`fullscreen` value in memory without modifying `jkgm.json`.
+
+When original software rendering is active, the windowed
+launch automatically selects the native DIBsection
+640x480 8-bit display mode when available. If the required
+driver or mode cannot be found, the original display
+selection is retained.
+
+### Compatibility
+
+Automatic display configuration is intended for recognized
+retail Mysteries of the Sith executables and compatible
+patched versions that preserve the required executable
+addresses and signatures.
+
+Automatic Jedi Knight display profile support is experimental
+and has not been validated for this release.
+
+## Configuration reference
+
+The defaults below describe internal fallback values.
+The supplied `jkgm.json` may specify different values,
+including resolution and antialiasing settings.
+
+
 | Variable | Explanation | Syntax | Default value |
 |----------------|------------------------------|--------|---------------|
-| **resolution** | What resolution to output at. | ordered pair (`[ x, y ]`) | `[ 1024, 768 ]` |
-| **fullscreen** | Select whether to use fullscreen or Windowed mode. | boolean<br/>(`true` for fullscreen, or `false` for windowed) |
+| **jkgfxmod** | Enable the JKGFXMod OpenGL renderer. Disable to use the original game renderer. Requires restarting the game. | boolean | `true` |
+| **resolution** | What resolution to output at. | ordered pair (`[ x, y ]`) | `[ 640, 480 ]` |
+| **fullscreen** | Fullscreen preference. When JKGFXMod is active, the game's command line overrides this value. Use `-windowgui` for windowed mode. | boolean | `false` |
 | **correct_game_aspect_ratio** | Select whether the game should use a 4:3 aspect ratio. | boolean<br/>(`true` for a 4:3 aspect ratio, or `false` to fill the screen) | `false` |
 | **correct_menu_aspect_ratio** | Select whether menus and cutscenes should be stretched to fill the screen. | boolean<br/>(`true` for the original aspect ratio, or `false` for stretched) | `true` |
 | **hud_scale** | Upscale the HUD to avoid tiny HUD at high resolutions. Use whole integers for best results. | decimal<br/>(ex: 2.0 = 200% scaling) | Default: `1.0` |
@@ -19,7 +97,7 @@
 | **vram_texture_preload_size** | Preloads materials up to a specified amount of video memory. This may reduce stuttering at run-time if material packs are installed on a slow hard drive, but will increase game startup time. | number (megabytes) | `0` |
 | **command** | Name of *Jedi Knight* or *Mysteries of the Sith* executable to use. | `"<filename>"` | `"jk.exe"` |
 | **data_path** | Path to material and shader patches.<br/>Accepts both absolute and relative [paths](https://en.wikipedia.org/wiki/Path_(computing)#MS-DOS/Microsoft_Windows_style). | `"<folderpath>"` | `"jkgm"` |
-| **log_path** | Path to log file.<br/>Accepts both absolute and relative [paths](https://en.wikipedia.org/wiki/Path_(computing)#MS-DOS/Microsoft_Windows_style). | `"<folderpath>"`, or `null` to not output to a log | `null` |
+| **log_path** | Path to log file.<br/>Accepts both absolute and relative [paths](https://en.wikipedia.org/wiki/Path_(computing)#MS-DOS/Microsoft_Windows_style). | `"<filepath>"`, or `null` to not output to a log | `null` |
 
 <!-- No need to really have this, but I didn't want to remove it yet, in
 ## HUD Scaling
