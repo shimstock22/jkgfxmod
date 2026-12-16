@@ -62,8 +62,30 @@ static const GameAddressProfile mots_profile = {
     0x0090FE78, // menu_palette
 };
 
+// Retail Jedi Knight 1.0.
+static const GameAddressProfile jk_profile = {
+    "JK",
+    0x0050F340, // read_binary
+    0x0050F100, // read_integer
+    0x0050F260, // read_boolean
+    0x0041443C, // display_guid_call
+    0x00414456, // device_guid_call
+    0x00414470, // display_mode_call
+    0x00414489, // acceleration_call
+    0x0052E790, // device_name
+    0x0052E7AC, // acceleration_name
+    0,          // acceleration_ui (pending)
+    0,          // acceleration_callback (pending)
+    0,          // acceleration_element (pending)
+    0,          // acceleration_disabled (pending)
+    0,          // checkbox_draw (pending)
+    0,          // buffer_copy (pending)
+    0,          // palette_setter (pending)
+    0,          // menu_palette (pending)
+};
+
 static const GameAddressProfile *active_profile =
-    &mots_profile;
+    nullptr;
 
 
 // Retail Mysteries of the Sith registry functions.
@@ -180,18 +202,79 @@ static bool is_supported_mots()
     const char accel_name[] = "b3DAccel";
 
     return
-        matches_code(active_profile->display_guid_call, display_guid_call,
+        matches_code(mots_profile.display_guid_call, display_guid_call,
                      sizeof(display_guid_call)) &&
-        matches_code(active_profile->device_guid_call, device_guid_call,
+        matches_code(mots_profile.device_guid_call, device_guid_call,
                      sizeof(device_guid_call)) &&
-        matches_code(active_profile->display_mode_call, display_mode_call,
+        matches_code(mots_profile.display_mode_call, display_mode_call,
                      sizeof(display_mode_call)) &&
-        matches_code(active_profile->acceleration_call, acceleration_call,
+        matches_code(mots_profile.acceleration_call, acceleration_call,
                      sizeof(acceleration_call)) &&
-        matches_code(active_profile->device_name, device_name,
+        matches_code(mots_profile.device_name, device_name,
                      sizeof(device_name)) &&
-        matches_code(active_profile->acceleration_name, accel_name,
+        matches_code(mots_profile.acceleration_name, accel_name,
                      sizeof(accel_name));
+}
+
+
+static bool is_supported_jk()
+{
+    if(reinterpret_cast<uintptr_t>(
+           GetModuleHandleW(nullptr)) != 0x00400000) {
+        return false;
+    }
+
+    const unsigned char display_guid_call[] = {
+        0xE8, 0xFF, 0xAE, 0x0F, 0x00
+    };
+
+    const unsigned char device_guid_call[] = {
+        0xE8, 0xE5, 0xAE, 0x0F, 0x00
+    };
+
+    const unsigned char display_mode_call[] = {
+        0xE8, 0x8B, 0xAC, 0x0F, 0x00
+    };
+
+    const unsigned char acceleration_call[] = {
+        0xE8, 0xD2, 0xAD, 0x0F, 0x00
+    };
+
+    const char device_name[] = "3DDeviceGUID";
+    const char accel_name[] = "b3DAccel";
+
+    return
+        matches_code(jk_profile.display_guid_call,
+                     display_guid_call,
+                     sizeof(display_guid_call)) &&
+        matches_code(jk_profile.device_guid_call,
+                     device_guid_call,
+                     sizeof(device_guid_call)) &&
+        matches_code(jk_profile.display_mode_call,
+                     display_mode_call,
+                     sizeof(display_mode_call)) &&
+        matches_code(jk_profile.acceleration_call,
+                     acceleration_call,
+                     sizeof(acceleration_call)) &&
+        matches_code(jk_profile.device_name,
+                     device_name,
+                     sizeof(device_name)) &&
+        matches_code(jk_profile.acceleration_name,
+                     accel_name,
+                     sizeof(accel_name));
+}
+
+static const GameAddressProfile *detect_game_profile()
+{
+    if(is_supported_mots()) {
+        return &mots_profile;
+    }
+
+    if(is_supported_jk()) {
+        return &jk_profile;
+    }
+
+    return nullptr;
 }
 
 // Lock the acceleration checkbox for either rendering profile.
@@ -966,42 +1049,56 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
             jkgm::add_file_logging(*the_config->log_path);
         }
 
-        if(is_supported_mots()) {
+        active_profile = detect_game_profile();
+
+        if(active_profile) {
             if(!attach_profile_hooks()) {
-                LOG_ERROR("Failed to attach MotS display profile hooks");
+                LOG_ERROR("Failed to attach game display profile hooks");
                 return FALSE;
             }
 
             profile_hooks_attached = true;
 
-            if(!lock_mots_acceleration()) {
-                LOG_ERROR("Failed to lock MotS acceleration settings");
-                detach_profile_hooks();
-                profile_hooks_attached = false;
-                return FALSE;
+            if(active_profile == &mots_profile) {
+                if(!lock_mots_acceleration()) {
+                    LOG_ERROR("Failed to lock MotS acceleration settings");
+                    detach_profile_hooks();
+                    profile_hooks_attached = false;
+                    return FALSE;
+                }
+
+                LOG_DEBUG("MotS acceleration checkbox locked");
+
+                checkbox_appearance_attached =
+                    attach_checkbox_appearance();
+
+                if(checkbox_appearance_attached) {
+                    LOG_DEBUG("MotS disabled checkbox appearance attached");
+                }
+                else {
+                    LOG_DEBUG("MotS disabled checkbox appearance unavailable");
+                }
             }
 
-            LOG_DEBUG("MotS acceleration checkbox locked");
-
-            checkbox_appearance_attached =
-                attach_checkbox_appearance();
-
-            if(checkbox_appearance_attached) {
-                LOG_DEBUG("MotS disabled checkbox appearance attached");
+            if(active_profile == &mots_profile) {
+                if(the_config->jkgfxmod) {
+                    LOG_DEBUG("MotS detected: hardware display profile");
+                }
+                else {
+                    LOG_DEBUG("MotS detected: software display profile");
+                }
             }
             else {
-                LOG_DEBUG("MotS disabled checkbox appearance unavailable");
-            }
-
-            if(the_config->jkgfxmod) {
-                LOG_DEBUG("MotS detected: hardware display profile");
-            }
-            else {
-                LOG_DEBUG("MotS detected: software display profile");
+                if(the_config->jkgfxmod) {
+                    LOG_DEBUG("JK detected: hardware display profile");
+                }
+                else {
+                    LOG_DEBUG("JK detected: software display profile");
+                }
             }
         }
         else {
-            LOG_DEBUG("Automatic MotS display profile not applicable");
+            LOG_DEBUG("Automatic game display profile not applicable");
         }
 
         if(!the_config->jkgfxmod) {
