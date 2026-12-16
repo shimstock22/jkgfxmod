@@ -125,6 +125,8 @@ static int __cdecl HookedReadBinary(
     return TrueReadBinary(name, data, size);
 }
 
+static bool has_windowgui_argument();
+
 static int __cdecl HookedReadInteger(
     const char *name, int default_value)
 {
@@ -277,6 +279,164 @@ static const GameAddressProfile *detect_game_profile()
     return nullptr;
 }
 
+
+// Native MotS windowed software display selection.
+static constexpr uintptr_t mots_windowed_patch_address =
+    0x004173D0;
+
+static const unsigned char mots_windowed_original[] = {
+    0xB9, 0x42, 0x00, 0x00, 0x00
+};
+
+static bool mots_windowed_patch_installed = false;
+
+static bool readable_display_memory(
+    const void *data, size_t size)
+{
+    if(!data || !size) {
+        return false;
+    }
+
+    MEMORY_BASIC_INFORMATION mbi = {};
+
+    if(!VirtualQuery(data, &mbi, sizeof(mbi)) ||
+       mbi.State != MEM_COMMIT ||
+       (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD))) {
+        return false;
+    }
+
+    const uintptr_t address =
+        reinterpret_cast<uintptr_t>(data);
+
+    const uintptr_t end =
+        reinterpret_cast<uintptr_t>(mbi.BaseAddress)
+        + mbi.RegionSize;
+
+    return address <= end && size <= end - address;
+}
+
+static unsigned read_display_field(
+    const unsigned char *data, size_t offset)
+{
+    unsigned value = 0;
+    std::memcpy(&value, data + offset, sizeof(value));
+    return value;
+}
+
+static void __cdecl select_mots_windowed_device()
+{
+    const auto *environment =
+        *reinterpret_cast<unsigned char **>(0x005B11A0);
+
+    if(!readable_display_memory(environment, 8)) {
+        LOG_DEBUG("MotS windowed: invalid display environment");
+        return;
+    }
+
+    const unsigned count =
+        read_display_field(environment, 0);
+
+    const auto *devices =
+        reinterpret_cast<const unsigned char *>(
+            read_display_field(environment, 4));
+
+    constexpr size_t device_size = 0x2A8;
+    constexpr size_t mode_size = 0x54;
+
+    if(count == 0 || count > 128 ||
+       !readable_display_memory(
+           devices, count * device_size)) {
+        LOG_DEBUG("MotS windowed: invalid device array");
+        return;
+    }
+
+    for(unsigned i = 0; i < count; ++i) {
+        const auto *device = devices + i * device_size;
+
+        const char *description =
+            reinterpret_cast<const char *>(device + 0x80);
+
+        if(_strnicmp(description,
+                    "DIBsection windowed display",
+                    128) != 0) {
+            continue;
+        }
+
+        const unsigned mode_count =
+            read_display_field(device, 0x298);
+
+        const auto *modes =
+            reinterpret_cast<const unsigned char *>(
+                read_display_field(device, 0x29C));
+
+        if(mode_count == 0 || mode_count > 4096 ||
+           !readable_display_memory(
+               modes, mode_count * mode_size)) {
+            LOG_DEBUG("MotS windowed: invalid DIBsection modes");
+            return;
+        }
+
+        for(unsigned j = 0; j < mode_count; ++j) {
+            const auto *mode = modes + j * mode_size;
+
+            const unsigned width =
+                read_display_field(mode, 0x08);
+
+            const unsigned height =
+                read_display_field(mode, 0x0C);
+
+            const unsigned bpp =
+                read_display_field(mode, 0x20);
+
+            if(width != 640 || height != 480 || bpp != 8) {
+                continue;
+            }
+
+            // Select the native DIBsection driver and mode.
+            *reinterpret_cast<unsigned *>(0x00941B80) = i;
+            *reinterpret_cast<unsigned *>(0x00941B84) = j;
+
+            // Native software rendering uses device sentinel 0x45.
+            *reinterpret_cast<unsigned *>(0x00941B88) = 0x45;
+
+            std::memcpy(
+                reinterpret_cast<void *>(0x00941B8C),
+                device + 0x288, sizeof(GUID));
+
+            std::memcpy(
+                reinterpret_cast<void *>(0x00941B9C),
+                reinterpret_cast<const void *>(0x0057AC10),
+                sizeof(GUID));
+
+            *reinterpret_cast<unsigned *>(0x00941BAC) = 0;
+
+            LOG_DEBUG("MotS windowed: DIBsection 640x480x8 selected");
+            return;
+        }
+
+        LOG_DEBUG("MotS windowed: compatible DIBsection mode not found");
+        return;
+    }
+
+    LOG_DEBUG("MotS windowed: DIBsection driver not found");
+}
+
+// The original instruction is MOV ECX, 0x42.
+// Execute it after selecting the native windowed display.
+static __declspec(naked) void mots_windowed_selection_stub()
+{
+    __asm {
+        pushfd
+        pushad
+        call select_mots_windowed_device
+        popad
+        popfd
+        mov ecx, 42h
+        push 004173D5h
+        ret
+    }
+}
+
 // Lock the acceleration checkbox for either rendering profile.
 // Only patch verified retail MotS instructions.
 static bool write_mots_code(
@@ -300,6 +460,54 @@ static bool write_mots_code(
         target, size, old_protect, &unused);
 
     return flushed != FALSE && restored != FALSE;
+}
+
+
+static bool install_mots_windowed_selection()
+{
+    if(!matches_code(
+           mots_windowed_patch_address,
+           mots_windowed_original,
+           sizeof(mots_windowed_original))) {
+        return false;
+    }
+
+    unsigned char patch[5] = {0xE9, 0, 0, 0, 0};
+
+    const uint32_t relative =
+        static_cast<uint32_t>(
+            reinterpret_cast<uintptr_t>(
+                mots_windowed_selection_stub)
+            - (mots_windowed_patch_address + 5));
+
+    std::memcpy(patch + 1, &relative, sizeof(relative));
+
+    if(!write_mots_code(
+           mots_windowed_patch_address,
+           patch, sizeof(patch))) {
+        write_mots_code(
+            mots_windowed_patch_address,
+            mots_windowed_original,
+            sizeof(mots_windowed_original));
+        return false;
+    }
+
+    mots_windowed_patch_installed = true;
+    return true;
+}
+
+static void uninstall_mots_windowed_selection()
+{
+    if(!mots_windowed_patch_installed) {
+        return;
+    }
+
+    write_mots_code(
+        mots_windowed_patch_address,
+        mots_windowed_original,
+        sizeof(mots_windowed_original));
+
+    mots_windowed_patch_installed = false;
 }
 
 static const unsigned char acceleration_ui_original[] = {
@@ -1102,6 +1310,16 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
         }
 
         if(!the_config->jkgfxmod) {
+            if(active_profile == &mots_profile &&
+               has_windowgui_argument()) {
+
+                if(install_mots_windowed_selection()) {
+                    LOG_DEBUG("MotS windowed selection patch installed");
+                }
+                else {
+                    LOG_ERROR("MotS windowed selection patch unavailable");
+                }
+            }
 
             LOG_DEBUG("JkGfxMod disabled; using original renderer");
             return TRUE;
@@ -1128,6 +1346,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
     }
     else if(ul_reason_for_call == DLL_PROCESS_DETACH) {
         if(lpReserved == nullptr) {
+            uninstall_mots_windowed_selection();
             detach_checkbox_appearance();
             unlock_mots_acceleration();
 
