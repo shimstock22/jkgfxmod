@@ -6,6 +6,8 @@
 #include "renderer.hpp"
 #include "dxguids.hpp"
 #include <cstring>
+#include <array>
+#include <vector>
 #include <Windows.h>
 #include <cwchar>
 #include <string>
@@ -271,6 +273,299 @@ static void unlock_mots_acceleration()
         sizeof(acceleration_interactive));
 
     acceleration_locked = false;
+}
+
+// Disabled appearance for the MotS acceleration checkbox.
+using CheckBoxDraw_type = void (__cdecl *)(
+    void *, void *, void *, int);
+
+using VBufferCopy_type = int (__cdecl *)(
+    void *, void *, int, int, void *, int);
+
+static CheckBoxDraw_type TrueCheckBoxDraw = nullptr;
+static VBufferCopy_type TrueVBufferCopy = nullptr;
+
+static bool checkbox_appearance_attached = false;
+static bool drawing_acceleration_checkbox = false;
+// Brightness of disabled checkbox foreground artwork.
+static constexpr int disabled_brightness = 50;
+
+static std::array<unsigned char, 256> disabled_palette_map;
+static std::array<unsigned char, 768> cached_menu_palette;
+static bool disabled_palette_valid = false;
+
+static unsigned read_buffer_field(
+    const void *buffer, size_t offset)
+{
+    unsigned value = 0;
+
+    if(buffer) {
+        std::memcpy(
+            &value,
+            static_cast<const unsigned char *>(buffer) + offset,
+            sizeof(value));
+    }
+
+    return value;
+}
+
+// Find the nearest darker color in the active menu palette.
+// Index zero is reserved for transparent bitmap pixels.
+static void update_disabled_palette()
+{
+    const auto *palette =
+        reinterpret_cast<const unsigned char *>(0x0090FE78);
+
+    if(disabled_palette_valid &&
+       std::memcmp(cached_menu_palette.data(),
+                   palette, 768) == 0) {
+        return;
+    }
+
+    std::memcpy(cached_menu_palette.data(), palette, 768);
+
+    disabled_palette_map[0] = 0;
+
+    for(int i = 1; i < 256; ++i) {
+        const int r =
+            palette[i * 3] * disabled_brightness / 100;
+        const int g =
+            palette[i * 3 + 1] * disabled_brightness / 100;
+        const int b =
+            palette[i * 3 + 2] * disabled_brightness / 100;
+
+        int best_index = i;
+        int best_distance = 0x7FFFFFFF;
+
+        for(int j = 1; j < 256; ++j) {
+            const int dr = r - palette[j * 3];
+            const int dg = g - palette[j * 3 + 1];
+            const int db = b - palette[j * 3 + 2];
+
+            const int distance =
+                dr * dr + dg * dg + db * db;
+
+            if(distance < best_distance) {
+                best_distance = distance;
+                best_index = j;
+            }
+        }
+
+        disabled_palette_map[i] =
+            static_cast<unsigned char>(best_index);
+    }
+
+    disabled_palette_valid = true;
+}
+
+// Restore shared bitmap pixels immediately after drawing.
+class ScopedDisabledBitmap
+{
+    unsigned char *pixels = nullptr;
+    std::vector<unsigned char> original;
+
+public:
+    explicit ScopedDisabledBitmap(void *buffer)
+    {
+        if(!buffer ||
+           read_buffer_field(buffer, 0x00) != 0 ||
+           read_buffer_field(buffer, 0x24) != 8 ||
+           read_buffer_field(buffer, 0x60) != 0) {
+            return;
+        }
+
+        const unsigned width =
+            read_buffer_field(buffer, 0x0C);
+
+        const unsigned height =
+            read_buffer_field(buffer, 0x10);
+
+        const unsigned stride =
+            read_buffer_field(buffer, 0x1C);
+
+        if(width == 0 || height == 0 ||
+           width > 4096 || height > 256 ||
+           stride < width || stride > 8192) {
+            return;
+        }
+
+        const size_t size =
+            static_cast<size_t>(stride) * height;
+
+        auto *data = reinterpret_cast<unsigned char *>(
+            read_buffer_field(buffer, 0x5C));
+
+        if(!data) {
+            return;
+        }
+
+        MEMORY_BASIC_INFORMATION mbi = {};
+
+        if(!VirtualQuery(data, &mbi, sizeof(mbi)) ||
+           mbi.State != MEM_COMMIT ||
+           (mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS))) {
+            return;
+        }
+
+        const DWORD protection = mbi.Protect & 0xFF;
+
+        if(protection != PAGE_READWRITE &&
+           protection != PAGE_WRITECOPY &&
+           protection != PAGE_EXECUTE_READWRITE &&
+           protection != PAGE_EXECUTE_WRITECOPY) {
+            return;
+        }
+
+        const uintptr_t address =
+            reinterpret_cast<uintptr_t>(data);
+
+        const uintptr_t end =
+            reinterpret_cast<uintptr_t>(mbi.BaseAddress)
+            + mbi.RegionSize;
+
+        if(address > end || size > end - address) {
+            return;
+        }
+
+        update_disabled_palette();
+
+        original.assign(data, data + size);
+        pixels = data;
+
+        for(unsigned y = 0; y < height; ++y) {
+            for(unsigned x = 0; x < width; ++x) {
+                const size_t offset =
+                    static_cast<size_t>(y) * stride + x;
+
+                pixels[offset] =
+                    disabled_palette_map[pixels[offset]];
+            }
+        }
+    }
+
+    ~ScopedDisabledBitmap()
+    {
+        if(pixels) {
+            std::memcpy(
+                pixels, original.data(), original.size());
+        }
+    }
+
+    ScopedDisabledBitmap(
+        const ScopedDisabledBitmap &) = delete;
+
+    ScopedDisabledBitmap &operator=(
+        const ScopedDisabledBitmap &) = delete;
+};
+
+static void __cdecl HookedCheckBoxDraw(
+    void *element, void *menu, void *buffer, int redraw)
+{
+    const bool previous = drawing_acceleration_checkbox;
+
+    drawing_acceleration_checkbox =
+        reinterpret_cast<uintptr_t>(element) == 0x0058603C;
+
+    TrueCheckBoxDraw(element, menu, buffer, redraw);
+
+    drawing_acceleration_checkbox = previous;
+}
+
+static int __cdecl HookedVBufferCopy(
+    void *destination, void *source,
+    int x, int y, void *rect, int flags)
+{
+    if(drawing_acceleration_checkbox &&
+       flags == 1 &&
+       source != destination &&
+       destination &&
+       read_buffer_field(destination, 0x00) == 0 &&
+       read_buffer_field(destination, 0x24) == 8) {
+
+        ScopedDisabledBitmap disabled(source);
+
+        return TrueVBufferCopy(
+            destination, source, x, y, rect, flags);
+    }
+
+    return TrueVBufferCopy(
+        destination, source, x, y, rect, flags);
+}
+
+static bool attach_checkbox_appearance()
+{
+    const unsigned char checkbox_signature[] = {
+        0x8B, 0x44, 0x24, 0x10,
+        0x83, 0xEC, 0x10
+    };
+
+    const unsigned char copy_signature[] = {
+        0x8B, 0x44, 0x24, 0x08,
+        0x83, 0x38, 0x00
+    };
+
+    const unsigned char palette_signature[] = {
+        0x56, 0x8B, 0x74, 0x24, 0x08,
+        0x57, 0xB9, 0xC0, 0x00, 0x00, 0x00,
+        0xBF, 0x78, 0xFE, 0x90, 0x00
+    };
+
+    if(!matches_code(
+           0x00561EC0, palette_signature,
+           sizeof(palette_signature)) ||
+       !matches_code(
+           0x00563DA0, checkbox_signature,
+           sizeof(checkbox_signature)) ||
+       !matches_code(
+           0x00426BD0, copy_signature,
+           sizeof(copy_signature))) {
+        return false;
+    }
+
+    TrueCheckBoxDraw =
+        reinterpret_cast<CheckBoxDraw_type>(0x00563DA0);
+
+    TrueVBufferCopy =
+        reinterpret_cast<VBufferCopy_type>(0x00426BD0);
+
+    if(DetourTransactionBegin() != NO_ERROR) {
+        return false;
+    }
+
+    if(DetourUpdateThread(GetCurrentThread()) != NO_ERROR ||
+       DetourAttach(&(PVOID &)TrueCheckBoxDraw,
+                    HookedCheckBoxDraw) != NO_ERROR ||
+       DetourAttach(&(PVOID &)TrueVBufferCopy,
+                    HookedVBufferCopy) != NO_ERROR) {
+        DetourTransactionAbort();
+        return false;
+    }
+
+    return DetourTransactionCommit() == NO_ERROR;
+}
+
+static void detach_checkbox_appearance()
+{
+    if(!checkbox_appearance_attached) {
+        return;
+    }
+
+    if(DetourTransactionBegin() != NO_ERROR) {
+        return;
+    }
+
+    if(DetourUpdateThread(GetCurrentThread()) != NO_ERROR ||
+       DetourDetach(&(PVOID &)TrueCheckBoxDraw,
+                    HookedCheckBoxDraw) != NO_ERROR ||
+       DetourDetach(&(PVOID &)TrueVBufferCopy,
+                    HookedVBufferCopy) != NO_ERROR) {
+        DetourTransactionAbort();
+        return;
+    }
+
+    if(DetourTransactionCommit() == NO_ERROR) {
+        checkbox_appearance_attached = false;
+    }
 }
 
 static bool attach_profile_hooks()
@@ -640,6 +935,16 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
 
             LOG_DEBUG("MotS acceleration checkbox locked");
 
+            checkbox_appearance_attached =
+                attach_checkbox_appearance();
+
+            if(checkbox_appearance_attached) {
+                LOG_DEBUG("MotS disabled checkbox appearance attached");
+            }
+            else {
+                LOG_DEBUG("MotS disabled checkbox appearance unavailable");
+            }
+
             if(the_config->jkgfxmod) {
                 LOG_DEBUG("MotS detected: hardware display profile");
             }
@@ -678,6 +983,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
     }
     else if(ul_reason_for_call == DLL_PROCESS_DETACH) {
         if(lpReserved == nullptr) {
+            detach_checkbox_appearance();
             unlock_mots_acceleration();
 
             if(profile_hooks_attached) {
