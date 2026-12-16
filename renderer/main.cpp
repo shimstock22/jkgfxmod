@@ -18,6 +18,54 @@ static std::unique_ptr<jkgm::config> the_config;
 static bool renderer_hooks_attached = false;
 static bool profile_hooks_attached = false;
 
+// Game-specific addresses for supported retail executables.
+struct GameAddressProfile
+{
+    const char *name;
+    uintptr_t read_binary;
+    uintptr_t read_integer;
+    uintptr_t read_boolean;
+    uintptr_t display_guid_call;
+    uintptr_t device_guid_call;
+    uintptr_t display_mode_call;
+    uintptr_t acceleration_call;
+    uintptr_t device_name;
+    uintptr_t acceleration_name;
+    uintptr_t acceleration_ui;
+    uintptr_t acceleration_callback;
+    uintptr_t acceleration_element;
+    uintptr_t acceleration_disabled;
+    uintptr_t checkbox_draw;
+    uintptr_t buffer_copy;
+    uintptr_t palette_setter;
+    uintptr_t menu_palette;
+};
+
+static const GameAddressProfile mots_profile = {
+    "MotS",
+    0x00561D10, // read_binary
+    0x00561AD0, // read_integer
+    0x00561C30, // read_boolean
+    0x0041708C, // display_guid_call
+    0x004170A6, // device_guid_call
+    0x004170C0, // display_mode_call
+    0x004170D9, // acceleration_call
+    0x005872D0, // device_name
+    0x005872EC, // acceleration_name
+    0x00417757, // acceleration_ui
+    0x00417900, // acceleration_callback
+    0x0058603C, // acceleration_element
+    0x00586064, // acceleration_disabled
+    0x00563DA0, // checkbox_draw
+    0x00426BD0, // buffer_copy
+    0x00561EC0, // palette_setter
+    0x0090FE78, // menu_palette
+};
+
+static const GameAddressProfile *active_profile =
+    &mots_profile;
+
+
 // Retail Mysteries of the Sith registry functions.
 using ReadBinary_type = int (__cdecl *)(const char *, void *, int);
 using ReadInteger_type = int (__cdecl *)(const char *, int);
@@ -132,17 +180,17 @@ static bool is_supported_mots()
     const char accel_name[] = "b3DAccel";
 
     return
-        matches_code(0x0041708C, display_guid_call,
+        matches_code(active_profile->display_guid_call, display_guid_call,
                      sizeof(display_guid_call)) &&
-        matches_code(0x004170A6, device_guid_call,
+        matches_code(active_profile->device_guid_call, device_guid_call,
                      sizeof(device_guid_call)) &&
-        matches_code(0x004170C0, display_mode_call,
+        matches_code(active_profile->display_mode_call, display_mode_call,
                      sizeof(display_mode_call)) &&
-        matches_code(0x004170D9, acceleration_call,
+        matches_code(active_profile->acceleration_call, acceleration_call,
                      sizeof(acceleration_call)) &&
-        matches_code(0x005872D0, device_name,
+        matches_code(active_profile->device_name, device_name,
                      sizeof(device_name)) &&
-        matches_code(0x005872EC, accel_name,
+        matches_code(active_profile->acceleration_name, accel_name,
                      sizeof(accel_name));
 }
 
@@ -200,32 +248,32 @@ static const unsigned char acceleration_noninteractive[] = {
 static bool lock_mots_acceleration()
 {
     if(!matches_code(
-           0x00417757, acceleration_ui_original,
+           active_profile->acceleration_ui, acceleration_ui_original,
            sizeof(acceleration_ui_original)) ||
        !matches_code(
-           0x00417900, acceleration_callback_original,
+           active_profile->acceleration_callback, acceleration_callback_original,
            sizeof(acceleration_callback_original))) {
         return false;
     }
 
     if(!write_mots_code(
-           0x00417757, acceleration_ui_locked,
+           active_profile->acceleration_ui, acceleration_ui_locked,
            sizeof(acceleration_ui_locked))) {
         write_mots_code(
-            0x00417757, acceleration_ui_original,
+            active_profile->acceleration_ui, acceleration_ui_original,
             sizeof(acceleration_ui_original));
         return false;
     }
 
     if(!write_mots_code(
-           0x00417900, acceleration_callback_locked,
+           active_profile->acceleration_callback, acceleration_callback_locked,
            sizeof(acceleration_callback_locked))) {
         write_mots_code(
-            0x00417900, acceleration_callback_original,
+            active_profile->acceleration_callback, acceleration_callback_original,
             sizeof(acceleration_callback_original));
 
         write_mots_code(
-            0x00417757, acceleration_ui_original,
+            active_profile->acceleration_ui, acceleration_ui_original,
             sizeof(acceleration_ui_original));
 
         return false;
@@ -233,18 +281,18 @@ static bool lock_mots_acceleration()
 
     // Preserve visibility while disabling menu interaction.
     if(!matches_code(
-           0x00586064, acceleration_interactive,
+           active_profile->acceleration_disabled, acceleration_interactive,
            sizeof(acceleration_interactive)) ||
        !write_mots_code(
-           0x00586064, acceleration_noninteractive,
+           active_profile->acceleration_disabled, acceleration_noninteractive,
            sizeof(acceleration_noninteractive))) {
 
         write_mots_code(
-            0x00417757, acceleration_ui_original,
+            active_profile->acceleration_ui, acceleration_ui_original,
             sizeof(acceleration_ui_original));
 
         write_mots_code(
-            0x00417900, acceleration_callback_original,
+            active_profile->acceleration_callback, acceleration_callback_original,
             sizeof(acceleration_callback_original));
 
         return false;
@@ -261,15 +309,15 @@ static void unlock_mots_acceleration()
     }
 
     write_mots_code(
-        0x00417757, acceleration_ui_original,
+        active_profile->acceleration_ui, acceleration_ui_original,
         sizeof(acceleration_ui_original));
 
     write_mots_code(
-        0x00417900, acceleration_callback_original,
+        active_profile->acceleration_callback, acceleration_callback_original,
         sizeof(acceleration_callback_original));
 
     write_mots_code(
-        0x00586064, acceleration_interactive,
+        active_profile->acceleration_disabled, acceleration_interactive,
         sizeof(acceleration_interactive));
 
     acceleration_locked = false;
@@ -314,7 +362,7 @@ static unsigned read_buffer_field(
 static void update_disabled_palette()
 {
     const auto *palette =
-        reinterpret_cast<const unsigned char *>(0x0090FE78);
+        reinterpret_cast<const unsigned char *>(active_profile->menu_palette);
 
     if(disabled_palette_valid &&
        std::memcmp(cached_menu_palette.data(),
@@ -464,7 +512,7 @@ static void __cdecl HookedCheckBoxDraw(
     const bool previous = drawing_acceleration_checkbox;
 
     drawing_acceleration_checkbox =
-        reinterpret_cast<uintptr_t>(element) == 0x0058603C;
+        reinterpret_cast<uintptr_t>(element) == active_profile->acceleration_element;
 
     TrueCheckBoxDraw(element, menu, buffer, redraw);
 
@@ -511,22 +559,22 @@ static bool attach_checkbox_appearance()
     };
 
     if(!matches_code(
-           0x00561EC0, palette_signature,
+           active_profile->palette_setter, palette_signature,
            sizeof(palette_signature)) ||
        !matches_code(
-           0x00563DA0, checkbox_signature,
+           active_profile->checkbox_draw, checkbox_signature,
            sizeof(checkbox_signature)) ||
        !matches_code(
-           0x00426BD0, copy_signature,
+           active_profile->buffer_copy, copy_signature,
            sizeof(copy_signature))) {
         return false;
     }
 
     TrueCheckBoxDraw =
-        reinterpret_cast<CheckBoxDraw_type>(0x00563DA0);
+        reinterpret_cast<CheckBoxDraw_type>(active_profile->checkbox_draw);
 
     TrueVBufferCopy =
-        reinterpret_cast<VBufferCopy_type>(0x00426BD0);
+        reinterpret_cast<VBufferCopy_type>(active_profile->buffer_copy);
 
     if(DetourTransactionBegin() != NO_ERROR) {
         return false;
@@ -571,11 +619,11 @@ static void detach_checkbox_appearance()
 static bool attach_profile_hooks()
 {
     TrueReadBinary =
-        reinterpret_cast<ReadBinary_type>(0x00561D10);
+        reinterpret_cast<ReadBinary_type>(active_profile->read_binary);
     TrueReadInteger =
-        reinterpret_cast<ReadInteger_type>(0x00561AD0);
+        reinterpret_cast<ReadInteger_type>(active_profile->read_integer);
     TrueReadBoolean =
-        reinterpret_cast<ReadBoolean_type>(0x00561C30);
+        reinterpret_cast<ReadBoolean_type>(active_profile->read_boolean);
 
     if(DetourTransactionBegin() != NO_ERROR) {
         return false;
