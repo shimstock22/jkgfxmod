@@ -4,6 +4,8 @@
 #include "common/config.hpp"
 #include "common/error_reporter.hpp"
 #include "renderer.hpp"
+#include "dxguids.hpp"
+#include <cstring>
 #include <Windows.h>
 #include <cwchar>
 #include <string>
@@ -12,6 +14,182 @@
 static std::unique_ptr<jkgm::renderer> the_renderer;
 static std::unique_ptr<jkgm::config> the_config;
 static bool renderer_hooks_attached = false;
+static bool profile_hooks_attached = false;
+
+// Retail Mysteries of the Sith registry functions.
+using ReadBinary_type = int (__cdecl *)(const char *, void *, int);
+using ReadInteger_type = int (__cdecl *)(const char *, int);
+using ReadBoolean_type = int (__cdecl *)(const char *, int);
+
+static ReadBinary_type TrueReadBinary = nullptr;
+static ReadInteger_type TrueReadInteger = nullptr;
+static ReadBoolean_type TrueReadBoolean = nullptr;
+
+static int __cdecl HookedReadBinary(
+    const char *name, void *data, int size)
+{
+    if(name && data && size == sizeof(GUID)) {
+        if(_stricmp(name, "displayDeviceGUID") == 0) {
+            ZeroMemory(data, sizeof(GUID));
+            return 1;
+        }
+
+        if(_stricmp(name, "3DDeviceGUID") == 0) {
+            const GUID software_device = {
+                0x87051A80, 0x13FC, 0x11D1,
+                {0x97, 0xC0, 0x00, 0xA0,
+                 0x24, 0x29, 0x30, 0x05}
+            };
+
+            const GUID &device = the_config->jkgfxmod
+                ? jkgm::ReusablePrimaryDirect3DDevice
+                : software_device;
+
+            CopyMemory(data, &device, sizeof(GUID));
+            return 1;
+        }
+    }
+
+    return TrueReadBinary(name, data, size);
+}
+
+static int __cdecl HookedReadInteger(
+    const char *name, int default_value)
+{
+    if(name && _stricmp(name, "displayMode") == 0) {
+        return the_config->jkgfxmod ? 1 : 0;
+    }
+
+    return TrueReadInteger(name, default_value);
+}
+
+static int __cdecl HookedReadBoolean(
+    const char *name, int default_value)
+{
+    if(name && _stricmp(name, "b3DAccel") == 0) {
+        return the_config->jkgfxmod ? 1 : 0;
+    }
+
+    return TrueReadBoolean(name, default_value);
+}
+
+static bool matches_code(
+    uintptr_t address, const void *expected, size_t size)
+{
+    MEMORY_BASIC_INFORMATION mbi = {};
+
+    if(!VirtualQuery(reinterpret_cast<void *>(address),
+                     &mbi, sizeof(mbi))) {
+        return false;
+    }
+
+    if(mbi.State != MEM_COMMIT ||
+       mbi.Type != MEM_IMAGE ||
+       mbi.AllocationBase != GetModuleHandleW(nullptr) ||
+       (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD))) {
+        return false;
+    }
+
+    const uintptr_t end =
+        reinterpret_cast<uintptr_t>(mbi.BaseAddress)
+        + mbi.RegionSize;
+
+    if(address > end || size > end - address) {
+        return false;
+    }
+
+    return std::memcmp(
+        reinterpret_cast<const void *>(address),
+        expected, size) == 0;
+}
+
+static bool is_supported_mots()
+{
+    if(reinterpret_cast<uintptr_t>(
+           GetModuleHandleW(nullptr)) != 0x00400000) {
+        return false;
+    }
+
+    const unsigned char display_guid_call[] = {
+        0xE8, 0x7F, 0xAC, 0x14, 0x00
+    };
+
+    const unsigned char device_guid_call[] = {
+        0xE8, 0x65, 0xAC, 0x14, 0x00
+    };
+
+    const unsigned char display_mode_call[] = {
+        0xE8, 0x0B, 0xAA, 0x14, 0x00
+    };
+
+    const unsigned char acceleration_call[] = {
+        0xE8, 0x52, 0xAB, 0x14, 0x00
+    };
+
+    const char device_name[] = "3DDeviceGUID";
+    const char accel_name[] = "b3DAccel";
+
+    return
+        matches_code(0x0041708C, display_guid_call,
+                     sizeof(display_guid_call)) &&
+        matches_code(0x004170A6, device_guid_call,
+                     sizeof(device_guid_call)) &&
+        matches_code(0x004170C0, display_mode_call,
+                     sizeof(display_mode_call)) &&
+        matches_code(0x004170D9, acceleration_call,
+                     sizeof(acceleration_call)) &&
+        matches_code(0x005872D0, device_name,
+                     sizeof(device_name)) &&
+        matches_code(0x005872EC, accel_name,
+                     sizeof(accel_name));
+}
+
+static bool attach_profile_hooks()
+{
+    TrueReadBinary =
+        reinterpret_cast<ReadBinary_type>(0x00561D10);
+    TrueReadInteger =
+        reinterpret_cast<ReadInteger_type>(0x00561AD0);
+    TrueReadBoolean =
+        reinterpret_cast<ReadBoolean_type>(0x00561C30);
+
+    if(DetourTransactionBegin() != NO_ERROR) {
+        return false;
+    }
+
+    if(DetourUpdateThread(GetCurrentThread()) != NO_ERROR ||
+       DetourAttach(&(PVOID &)TrueReadBinary,
+                    HookedReadBinary) != NO_ERROR ||
+       DetourAttach(&(PVOID &)TrueReadInteger,
+                    HookedReadInteger) != NO_ERROR ||
+       DetourAttach(&(PVOID &)TrueReadBoolean,
+                    HookedReadBoolean) != NO_ERROR) {
+        DetourTransactionAbort();
+        return false;
+    }
+
+    return DetourTransactionCommit() == NO_ERROR;
+}
+
+static void detach_profile_hooks()
+{
+    if(DetourTransactionBegin() != NO_ERROR) {
+        return;
+    }
+
+    if(DetourUpdateThread(GetCurrentThread()) != NO_ERROR ||
+       DetourDetach(&(PVOID &)TrueReadBinary,
+                    HookedReadBinary) != NO_ERROR ||
+       DetourDetach(&(PVOID &)TrueReadInteger,
+                    HookedReadInteger) != NO_ERROR ||
+       DetourDetach(&(PVOID &)TrueReadBoolean,
+                    HookedReadBoolean) != NO_ERROR) {
+        DetourTransactionAbort();
+        return;
+    }
+
+    DetourTransactionCommit();
+}
 
 // Determine display mode from the game's command line.
 // Avoid Shell32 calls during DLL_PROCESS_ATTACH.
@@ -312,10 +490,30 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
         jkgm::setup_default_logging();
         the_config = jkgm::load_config_file();
 
-        if(!the_config->jkgfxmod) {
-            if(the_config->log_path.has_value()) {
-                jkgm::add_file_logging(*the_config->log_path);
+        if(the_config->log_path.has_value()) {
+            jkgm::add_file_logging(*the_config->log_path);
+        }
+
+        if(is_supported_mots()) {
+            if(!attach_profile_hooks()) {
+                LOG_ERROR("Failed to attach MotS display profile hooks");
+                return FALSE;
             }
+
+            profile_hooks_attached = true;
+
+            if(the_config->jkgfxmod) {
+                LOG_DEBUG("MotS detected: hardware display profile");
+            }
+            else {
+                LOG_DEBUG("MotS detected: software display profile");
+            }
+        }
+        else {
+            LOG_DEBUG("Automatic MotS display profile not applicable");
+        }
+
+        if(!the_config->jkgfxmod) {
 
             LOG_DEBUG("JkGfxMod disabled; using original renderer");
             return TRUE;
@@ -324,10 +522,6 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
         // Keep renderer display mode synchronized with the game.
         // Override the in-memory configuration without modifying JSON.
         the_config->fullscreen = !has_windowgui_argument();
-
-        if(the_config->log_path.has_value()) {
-            jkgm::add_file_logging(*the_config->log_path);
-        }
 
         the_renderer = jkgm::create_renderer(hModule, the_config.get());
 
@@ -345,6 +539,10 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
         LOG_DEBUG("Finished attaching renderer to process");
     }
     else if(ul_reason_for_call == DLL_PROCESS_DETACH) {
+        if(profile_hooks_attached && lpReserved == nullptr) {
+            detach_profile_hooks();
+        }
+
         if(!renderer_hooks_attached) {
             return TRUE;
         }
