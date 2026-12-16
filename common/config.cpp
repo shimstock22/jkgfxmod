@@ -18,6 +18,11 @@ std::unique_ptr<jkgm::config> jkgm::load_config_file()
         fs->copy_to(&mob);
 
         auto j = json::json::parse(mb.str());
+
+        if(j.contains("jkgfxmod")) {
+            j.at("jkgfxmod").get_to(rv->jkgfxmod);
+        }
+
         if(j.contains("resolution")) {
             j.at("resolution").get_to(rv->resolution);
         }

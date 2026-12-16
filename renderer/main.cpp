@@ -11,6 +11,7 @@
 
 static std::unique_ptr<jkgm::renderer> the_renderer;
 static std::unique_ptr<jkgm::config> the_config;
+static bool renderer_hooks_attached = false;
 
 // Determine display mode from the game's command line.
 // Avoid Shell32 calls during DLL_PROCESS_ATTACH.
@@ -311,6 +312,15 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
         jkgm::setup_default_logging();
         the_config = jkgm::load_config_file();
 
+        if(!the_config->jkgfxmod) {
+            if(the_config->log_path.has_value()) {
+                jkgm::add_file_logging(*the_config->log_path);
+            }
+
+            LOG_DEBUG("JkGfxMod disabled; using original renderer");
+            return TRUE;
+        }
+
         // Keep renderer display mode synchronized with the game.
         // Override the in-memory configuration without modifying JSON.
         the_config->fullscreen = !has_windowgui_argument();
@@ -330,9 +340,15 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
             return FALSE;
         }
 
+        renderer_hooks_attached = true;
+
         LOG_DEBUG("Finished attaching renderer to process");
     }
     else if(ul_reason_for_call == DLL_PROCESS_DETACH) {
+        if(!renderer_hooks_attached) {
+            return TRUE;
+        }
+
         if(lpReserved != nullptr) {
             // The process is terminating. Avoid destroying OpenGL
             // resources under the loader lock after window teardown.

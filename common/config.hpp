@@ -15,6 +15,7 @@ namespace jkgm {
     class config {
     public:
         std::tuple<int, int> resolution = std::make_tuple(640, 480);
+        bool jkgfxmod = true;
         bool fullscreen = false;
         bool correct_game_aspect_ratio = false;
         bool correct_menu_aspect_ratio = true;
