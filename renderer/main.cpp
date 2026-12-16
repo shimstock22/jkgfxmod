@@ -144,6 +144,104 @@ static bool is_supported_mots()
                      sizeof(accel_name));
 }
 
+// Lock the acceleration checkbox for either rendering profile.
+// Only patch verified retail MotS instructions.
+static bool write_mots_code(
+    uintptr_t address, const void *data, size_t size)
+{
+    void *target = reinterpret_cast<void *>(address);
+    DWORD old_protect = 0;
+
+    if(!VirtualProtect(target, size,
+                       PAGE_EXECUTE_READWRITE, &old_protect)) {
+        return false;
+    }
+
+    std::memcpy(target, data, size);
+
+    BOOL flushed = FlushInstructionCache(
+        GetCurrentProcess(), target, size);
+
+    DWORD unused = 0;
+    BOOL restored = VirtualProtect(
+        target, size, old_protect, &unused);
+
+    return flushed != FALSE && restored != FALSE;
+}
+
+static const unsigned char acceleration_ui_original[] = {
+    0x8B, 0x15, 0xA4, 0x11, 0x5B, 0x00
+};
+
+static const unsigned char acceleration_ui_locked[] = {
+    0x8B, 0x15, 0xA4, 0x11, 0x5B, 0x00
+};
+
+static const unsigned char acceleration_callback_original[] = {
+    0x8B, 0x44, 0x24, 0x14
+};
+
+static const unsigned char acceleration_callback_locked[] = {
+    0x31, 0xC0, 0xC3, 0x90
+};
+
+static bool acceleration_locked = false;
+
+static bool lock_mots_acceleration()
+{
+    if(!matches_code(
+           0x00417757, acceleration_ui_original,
+           sizeof(acceleration_ui_original)) ||
+       !matches_code(
+           0x00417900, acceleration_callback_original,
+           sizeof(acceleration_callback_original))) {
+        return false;
+    }
+
+    if(!write_mots_code(
+           0x00417757, acceleration_ui_locked,
+           sizeof(acceleration_ui_locked))) {
+        write_mots_code(
+            0x00417757, acceleration_ui_original,
+            sizeof(acceleration_ui_original));
+        return false;
+    }
+
+    if(!write_mots_code(
+           0x00417900, acceleration_callback_locked,
+           sizeof(acceleration_callback_locked))) {
+        write_mots_code(
+            0x00417900, acceleration_callback_original,
+            sizeof(acceleration_callback_original));
+
+        write_mots_code(
+            0x00417757, acceleration_ui_original,
+            sizeof(acceleration_ui_original));
+
+        return false;
+    }
+
+    acceleration_locked = true;
+    return true;
+}
+
+static void unlock_mots_acceleration()
+{
+    if(!acceleration_locked) {
+        return;
+    }
+
+    write_mots_code(
+        0x00417757, acceleration_ui_original,
+        sizeof(acceleration_ui_original));
+
+    write_mots_code(
+        0x00417900, acceleration_callback_original,
+        sizeof(acceleration_callback_original));
+
+    acceleration_locked = false;
+}
+
 static bool attach_profile_hooks()
 {
     TrueReadBinary =
@@ -502,6 +600,15 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
 
             profile_hooks_attached = true;
 
+            if(!lock_mots_acceleration()) {
+                LOG_ERROR("Failed to lock MotS acceleration settings");
+                detach_profile_hooks();
+                profile_hooks_attached = false;
+                return FALSE;
+            }
+
+            LOG_DEBUG("MotS acceleration checkbox locked");
+
             if(the_config->jkgfxmod) {
                 LOG_DEBUG("MotS detected: hardware display profile");
             }
@@ -539,8 +646,12 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
         LOG_DEBUG("Finished attaching renderer to process");
     }
     else if(ul_reason_for_call == DLL_PROCESS_DETACH) {
-        if(profile_hooks_attached && lpReserved == nullptr) {
-            detach_profile_hooks();
+        if(lpReserved == nullptr) {
+            unlock_mots_acceleration();
+
+            if(profile_hooks_attached) {
+                detach_profile_hooks();
+            }
         }
 
         if(!renderer_hooks_attached) {
