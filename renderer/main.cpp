@@ -187,6 +187,14 @@ static const unsigned char acceleration_callback_locked[] = {
 
 static bool acceleration_locked = false;
 
+static const unsigned char acceleration_interactive[] = {
+    0x00, 0x00, 0x00, 0x00
+};
+
+static const unsigned char acceleration_noninteractive[] = {
+    0x01, 0x00, 0x00, 0x00
+};
+
 static bool lock_mots_acceleration()
 {
     if(!matches_code(
@@ -221,6 +229,25 @@ static bool lock_mots_acceleration()
         return false;
     }
 
+    // Preserve visibility while disabling menu interaction.
+    if(!matches_code(
+           0x00586064, acceleration_interactive,
+           sizeof(acceleration_interactive)) ||
+       !write_mots_code(
+           0x00586064, acceleration_noninteractive,
+           sizeof(acceleration_noninteractive))) {
+
+        write_mots_code(
+            0x00417757, acceleration_ui_original,
+            sizeof(acceleration_ui_original));
+
+        write_mots_code(
+            0x00417900, acceleration_callback_original,
+            sizeof(acceleration_callback_original));
+
+        return false;
+    }
+
     acceleration_locked = true;
     return true;
 }
@@ -238,6 +265,10 @@ static void unlock_mots_acceleration()
     write_mots_code(
         0x00417900, acceleration_callback_original,
         sizeof(acceleration_callback_original));
+
+    write_mots_code(
+        0x00586064, acceleration_interactive,
+        sizeof(acceleration_interactive));
 
     acceleration_locked = false;
 }
