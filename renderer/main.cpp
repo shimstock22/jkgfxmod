@@ -818,7 +818,8 @@ static int __cdecl HookedVBufferCopy(
        flags == 1 &&
        source != destination &&
        destination &&
-       read_buffer_field(destination, 0x00) == 0 &&
+       (read_buffer_field(destination, 0x00) == 0 ||
+        read_buffer_field(destination, 0x00) == 1) &&
        read_buffer_field(destination, 0x24) == 8) {
 
         ScopedDisabledBitmap disabled(source);
