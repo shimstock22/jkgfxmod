@@ -4,6 +4,11 @@
     "correct_game_aspect_ratio": false,
     "correct_menu_aspect_ratio": true,
     "hud_scale": 1.0,
+    "_fov_help": "Valid range: 90-127 degrees (integers only).",
+    "_fov_recommended": "4:3 = 90, 16:10 = 100, 16:9 = 106, 21:9 = 121, 32:9 = 127.",
+    "_fov_fallback": "null fov preserves executable FOV. null windowed_fov inherits fov.",
+    "fov": null,
+    "windowed_fov": null,
     "max_anisotropy": 2.0,
     "antialiasing": {
         "type": "MSAA",

@@ -23,6 +23,8 @@ namespace jkgm {
         bool correct_menu_aspect_ratio = true;
         float hud_scale = 1.0f;
         std::optional<float> windowed_hud_scale;
+        std::optional<int> fov;
+        std::optional<int> windowed_fov;
         float max_anisotropy = 2.0f;
         std::optional<antialiasing_config> antialiasing;
         bool enable_bloom = true;

@@ -88,6 +88,32 @@ std::unique_ptr<jkgm::config> jkgm::load_config_file()
             }
         }
 
+        // Optional MotS runtime field of view overrides.
+        auto read_fov = [&](const char *name,
+                            std::optional<int> &target) {
+            if(!j.contains(name)) {
+                return;
+            }
+
+            auto const &value = j.at(name);
+
+            if(value.is_null()) {
+                return;
+            }
+
+            if(value.is_number_integer() &&
+               value >= 90 && value <= 127) {
+
+                target = value.get<int>();
+            }
+            else {
+                LOG_WARNING("Invalid FOV configuration: ", name);
+            }
+        };
+
+        read_fov("fov", rv->fov);
+        read_fov("windowed_fov", rv->windowed_fov);
+
         if(j.contains("max_anisotropy")) {
             j.at("max_anisotropy").get_to(rv->max_anisotropy);
         }
