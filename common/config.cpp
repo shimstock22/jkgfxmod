@@ -4,6 +4,8 @@
 #include "base/memory_block.hpp"
 #include "error_reporter.hpp"
 #include "json_incl.hpp"
+#include <cmath>
+#include <limits>
 
 std::unique_ptr<jkgm::config> jkgm::load_config_file()
 {
@@ -27,8 +29,28 @@ std::unique_ptr<jkgm::config> jkgm::load_config_file()
             j.at("resolution").get_to(rv->resolution);
         }
 
-        if(j.contains("fullscreen")) {
-            j.at("fullscreen").get_to(rv->fullscreen);
+        if(j.contains("windowed_resolution")) {
+            auto const &wr = j.at("windowed_resolution");
+
+            if(!wr.is_null()) {
+                if(wr.is_array() &&
+                   wr.size() == 2 &&
+                   wr.at(0).is_number_integer() &&
+                   wr.at(1).is_number_integer() &&
+                   wr.at(0) > 0 &&
+                   wr.at(1) > 0 &&
+                   wr.at(0) <= 2147483647 &&
+                   wr.at(1) <= 2147483647) {
+
+                    rv->windowed_resolution = std::make_tuple(
+                        wr.at(0).get<int>(),
+                        wr.at(1).get<int>());
+                }
+                else {
+                    LOG_WARNING(
+                        "Invalid windowed_resolution; using resolution");
+                }
+            }
         }
 
         if(j.contains("correct_game_aspect_ratio")) {
@@ -41,6 +63,29 @@ std::unique_ptr<jkgm::config> jkgm::load_config_file()
 
         if(j.contains("hud_scale")) {
             j.at("hud_scale").get_to(rv->hud_scale);
+        }
+
+        if(j.contains("windowed_hud_scale")) {
+            auto const &whs = j.at("windowed_hud_scale");
+
+            if(!whs.is_null()) {
+                if(whs.is_number()) {
+                    const double scale = whs.get<double>();
+
+                    if(std::isfinite(scale) &&
+                       scale >= std::numeric_limits<float>::min() &&
+                       scale <= std::numeric_limits<float>::max()) {
+
+                        rv->windowed_hud_scale =
+                            static_cast<float>(scale);
+                    }
+                }
+
+                if(!rv->windowed_hud_scale.has_value()) {
+                    LOG_WARNING(
+                        "Invalid windowed_hud_scale; using hud_scale");
+                }
+            }
         }
 
         if(j.contains("max_anisotropy")) {

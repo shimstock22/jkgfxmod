@@ -1,7 +1,6 @@
 {
     "jkgfxmod": true,
     "resolution": [ 1024, 768 ],
-    "fullscreen": true,
     "correct_game_aspect_ratio": false,
     "correct_menu_aspect_ratio": true,
     "hud_scale": 1.0,

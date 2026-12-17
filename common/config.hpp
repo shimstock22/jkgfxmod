@@ -15,11 +15,14 @@ namespace jkgm {
     class config {
     public:
         std::tuple<int, int> resolution = std::make_tuple(640, 480);
+        std::optional<std::tuple<int, int>> windowed_resolution;
         bool jkgfxmod = true;
+        // Internal display mode selected from the command line.
         bool fullscreen = false;
         bool correct_game_aspect_ratio = false;
         bool correct_menu_aspect_ratio = true;
         float hud_scale = 1.0f;
+        std::optional<float> windowed_hud_scale;
         float max_anisotropy = 2.0f;
         std::optional<antialiasing_config> antialiasing;
         bool enable_bloom = true;

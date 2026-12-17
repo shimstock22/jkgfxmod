@@ -51,8 +51,49 @@ Display mode is selected using the game's command line.
 | Without `-windowgui` | Fullscreen |
 | With `-windowgui` | Windowed |
 
-When JKGFXMod is active, the command line overrides the
-`fullscreen` value in memory without modifying `jkgm.json`.
+When JKGFXMod is active, the command line determines whether
+the renderer operates in fullscreen or windowed mode.
+
+Beginning with JKGFXMod v1.0.0-mots.6, `fullscreen` is no
+longer a configurable JSON option. Existing configuration
+files containing this legacy option remain compatible,
+but its value is ignored.
+
+Beginning with JKGFXMod v1.0.0-mots.6, an optional
+`windowed_resolution` setting allows independent fullscreen
+and windowed output resolutions.
+
+For example:
+
+    {
+        "resolution": [ 3440, 1440 ],
+        "windowed_resolution": [ 1280, 720 ],
+        "hud_scale": 3.0,
+        "windowed_hud_scale": 1.0
+    }
+
+Fullscreen launches use `resolution`. Windowed launches use
+`windowed_resolution` when specified.
+
+If `windowed_resolution` is absent, null, or invalid, windowed
+launches continue to use `resolution`. Both dimensions must
+be positive integers representable by the renderer's integer
+resolution fields.
+
+The optional `windowed_hud_scale` setting allows independent
+HUD scaling in windowed mode. Fullscreen launches use
+`hud_scale`. Windowed launches use `windowed_hud_scale`
+when specified.
+
+If `windowed_hud_scale` is absent, null, or invalid, windowed
+launches continue to use `hud_scale`. The scale must be a
+positive finite number within the supported float range.
+
+The selected resolution and HUD scale are applied in memory
+before renderer initialization. The configuration file is
+not modified.
+
+These settings do not affect original software rendering.
 
 When original software rendering is active, the windowed
 launch automatically selects the native DIBsection
@@ -80,11 +121,12 @@ including resolution and antialiasing settings.
 | Variable | Explanation | Syntax | Default value |
 |----------------|------------------------------|--------|---------------|
 | **jkgfxmod** | Enable the JKGFXMod OpenGL renderer. Disable to use the original game renderer. Requires restarting the game. | boolean | `true` |
-| **resolution** | What resolution to output at. | ordered pair (`[ x, y ]`) | `[ 640, 480 ]` |
-| **fullscreen** | Fullscreen preference. When JKGFXMod is active, the game's command line overrides this value. Use `-windowgui` for windowed mode. | boolean | `false` |
+| **resolution** | Fullscreen output resolution and fallback windowed resolution. | ordered pair (`[ x, y ]`) | `[ 640, 480 ]` |
+| **windowed_resolution** | Optional output resolution for windowed launches. Falls back to `resolution` when absent, null, or invalid. | ordered pair (`[ x, y ]`) or `null` | `null` |
 | **correct_game_aspect_ratio** | Select whether the game should use a 4:3 aspect ratio. | boolean<br/>(`true` for a 4:3 aspect ratio, or `false` to fill the screen) | `false` |
 | **correct_menu_aspect_ratio** | Select whether menus and cutscenes should be stretched to fill the screen. | boolean<br/>(`true` for the original aspect ratio, or `false` for stretched) | `true` |
-| **hud_scale** | Upscale the HUD to avoid tiny HUD at high resolutions. Use whole integers for best results. | decimal<br/>(ex: 2.0 = 200% scaling) | Default: `1.0` |
+| **hud_scale** | Fullscreen HUD scale and fallback windowed HUD scale. Use whole integers for best results. | decimal<br/>(ex: 2.0 = 200% scaling) | Default: `1.0` |
+| **windowed_hud_scale** | Optional HUD scale for windowed launches. Falls back to `hud_scale` when absent, null, or invalid. | positive decimal or `null` | `null` |
 | **max_anisotropy** | Level of [anisotropic filtering](https://en.wikipedia.org/wiki/Anisotropic_filtering) to use. Can be used even when `enable_texture_filtering` is set to false. | decimal (values taken from [ARB_texture_filter_anisotropic](https://www.khronos.org/registry/OpenGL/extensions/ARB/ARB_texture_filter_anisotropic.txt)): `1.0` to disable,<br/> `2.0` for 2x,<br/> `4.0` for 4x,<br/> `8.0` for 8x,<br/> `16.0` for 16x | Default: `2.0` |
 | **antialiasing** | Type and degree of [antialiasing](https://en.wikipedia.org/wiki/Spatial_anti-aliasing) to use. | `null` or object (`{ "type": <type>, "samples": <integer> }`)<br/><br/>**Supported types:**<br/>`MSAA`: Multisample antialiasing smooths the edges of polygons only.<br/>`SSAA`: Supersample antialiasing smooths polygon edges and interiors, but is much more expensive than MSAA.<br/><br/>**Other fields:**<br/>`samples`: The number of antialiasing samples per pixel. Higher values may look better, but are more expensive.<br/>`min_sample_factor`: When used with MSAA, applies some amount of supersampling to polygon interiors. For example, 8xMSAA with a minimum sample factor of 0.25 will apply 2xSSAA to polygon interiors. This can be used to gain some antialiasing for polygon interiors without the full cost of SSAA.| Default: `null` |
 | **enable_vsync** | Enable vsync. Due to *Jedi Knight*'s low internal framerate, enabling this option may cause stuttering and dropped frames. | boolean | `false` |

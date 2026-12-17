@@ -1326,9 +1326,35 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
             return TRUE;
         }
 
-        // Keep renderer display mode synchronized with the game.
-        // Override the in-memory configuration without modifying JSON.
+        // Select the renderer display mode from the game command line.
+        // Fullscreen is no longer a configurable JSON option.
         the_config->fullscreen = !has_windowgui_argument();
+
+        if(!the_config->fullscreen) {
+            if(the_config->windowed_resolution.has_value()) {
+                the_config->resolution =
+                    *the_config->windowed_resolution;
+            }
+
+            if(the_config->windowed_hud_scale.has_value()) {
+                the_config->hud_scale =
+                    *the_config->windowed_hud_scale;
+            }
+        }
+
+        LOG_DEBUG(
+            "JkGfxMod display mode: ",
+            the_config->fullscreen ? "fullscreen" : "windowed");
+
+        LOG_DEBUG(
+            "JkGfxMod output resolution: ",
+            std::get<0>(the_config->resolution),
+            "x",
+            std::get<1>(the_config->resolution));
+
+        LOG_DEBUG(
+            "JkGfxMod HUD scale: ",
+            std::to_string(the_config->hud_scale));
 
         the_renderer = jkgm::create_renderer(hModule, the_config.get());
 
